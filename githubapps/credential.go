@@ -2,11 +2,14 @@ package githubapps
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
-	"flag"
+	goflag "flag"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 )
 
 const (
@@ -25,6 +28,7 @@ type Runner struct {
 	appID      int64
 	args       []string
 	options    []AutherOption
+	store      *fileStore
 }
 
 // Hostname returns hostname from arguments
@@ -42,8 +46,21 @@ func (r *Runner) Run(ctx context.Context) (string, error) {
 	return readCredential(ctx, r.privateKey, r.appID, r.options)
 }
 
+// Erase removes the token from the cache, because git reports that the server
+// rejected it. It does nothing if the cache holds another token.
+func (r *Runner) Erase(token string) error {
+	if r.store == nil {
+		return nil
+	}
+	return r.store.erase(token)
+}
+
 // ParseArgs is retrieve github apps credentials with command line options.
 func ParseArgs() (*Runner, error) {
+	return parseArgs(goflag.CommandLine, os.Args[1:])
+}
+
+func parseArgs(flag *goflag.FlagSet, args []string) (*Runner, error) {
 	var (
 		privateKey     string
 		appID          int64
@@ -54,11 +71,6 @@ func ParseArgs() (*Runner, error) {
 		cachefile      string
 		showHelp       bool
 	)
-	cachedir, err := os.UserCacheDir()
-	if err != nil {
-		return nil, fmt.Errorf("fail to detect cache dir: %s", err)
-	}
-
 	flag.StringVar(&privateKey, "privatekey", "private_key.pem", "private key of GitHub Apps")
 	flag.Int64Var(&appID, "appid", 0, "App ID of GitHub Apps")
 	flag.Int64Var(&installationID, "installationid", 0, "Installation ID of organization or user on GitHub Apps")
@@ -66,12 +78,14 @@ func ParseArgs() (*Runner, error) {
 	flag.StringVar(&hostname, "hostname", "github.com", "hostname as using for an accessing in git")
 	flag.StringVar(&apibase, "apibase", "api.github.com", "API hostname as using for a fetching GitHub APIs")
 	flag.StringVar(
-		&cachefile, "cachefile", filepath.Join(cachedir, defaultCacheFilename),
-		"filename as save cached token",
+		&cachefile, "cachefile", "",
+		"filename as save cached token (default: a file for each app and installation in the user cache directory)",
 	)
 	flag.BoolVar(&showHelp, "h", false, "show this help")
 
-	flag.Parse()
+	if err := flag.Parse(args); err != nil {
+		return nil, err
+	}
 
 	if showHelp {
 		flag.PrintDefaults()
@@ -85,26 +99,46 @@ func ParseArgs() (*Runner, error) {
 		return nil, fmt.Errorf("must be set -installationid or -login")
 	}
 
-	ctx := context.Background()
-
-	var options []AutherOption
+	options := []AutherOption{WithInstallationID(installationID)}
+	target := strconv.FormatInt(installationID, 10)
+	if installationID == 0 {
+		options = append(options, WithLogin(context.Background(), login))
+		target = "login:" + strings.ToLower(login)
+	}
 	if defaultAPIBaseURL != apibase {
 		options = append(options, WithBaseURL(apibase))
 	}
-	if installationID == 0 {
-		options = append(options, WithLogin(ctx, login))
-	} else {
-		options = append(options, WithInstallationID(installationID))
-	}
-	if cachefile != "" {
-		s, err := NewFileStore(cachefile)
-		if err != nil {
-			return nil, fmt.Errorf("%s", err)
+
+	// -cachefile "" disables the cache.
+	var store *fileStore
+	cacheSet := false
+	flag.Visit(func(f *goflag.Flag) { cacheSet = cacheSet || f.Name == "cachefile" })
+	if !cacheSet || cachefile != "" {
+		key := fmt.Sprintf("%s %d %s", apibase, appID, target)
+		if !cacheSet {
+			cachedir, err := os.UserCacheDir()
+			if err != nil {
+				return nil, fmt.Errorf("fail to detect cache dir: %w", err)
+			}
+			sum := sha256.Sum256([]byte(key))
+			cachefile = filepath.Join(cachedir, fmt.Sprintf("%s-%x", defaultCacheFilename, sum[:8]))
 		}
-		options = append(options, WithStore(s))
+		var err error
+		store, err = newFileStore(cachefile, key)
+		if err != nil {
+			return nil, err
+		}
+		options = append(options, WithStore(store))
 	}
 
-	return &Runner{hostname: hostname, options: options, privateKey: privateKey, appID: appID, args: flag.Args()}, nil
+	return &Runner{
+		hostname:   hostname,
+		options:    options,
+		privateKey: privateKey,
+		appID:      appID,
+		args:       flag.Args(),
+		store:      store,
+	}, nil
 }
 
 func readCredential(ctx context.Context, privateKey string, appID int64, options []AutherOption) (string, error) {
