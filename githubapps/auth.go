@@ -6,7 +6,7 @@ import (
 	"net/http"
 
 	"github.com/bradleyfalzon/ghinstallation/v2"
-	"github.com/google/go-github/v68/github"
+	"github.com/google/go-github/v88/github"
 )
 
 // Auther provides API Token with authentication on GitHub Apps.
@@ -60,7 +60,10 @@ func (a *auther) FetchToken(ctx context.Context) (string, error) {
 }
 
 func (a *auther) fetchToken(ctx context.Context) (*github.InstallationToken, error) {
-	client := github.NewClient(&http.Client{Transport: a.atr})
+	client, err := github.NewClient(github.WithTransport(a.atr))
+	if err != nil {
+		return nil, fmt.Errorf("fail to create GitHub client: %w", err)
+	}
 
 	token, _, err := client.Apps.CreateInstallationToken(ctx, a.installationID, nil)
 	if err != nil {
@@ -76,7 +79,10 @@ type AutherOption func(*auther) error
 // This provides to search a installation ID from login name.
 func WithLogin(ctx context.Context, login string) AutherOption {
 	return func(a *auther) error {
-		client := github.NewClient(&http.Client{Transport: a.atr})
+		client, err := github.NewClient(github.WithTransport(a.atr))
+		if err != nil {
+			return fmt.Errorf("fail to create GitHub client: %w", err)
+		}
 		lo := &github.ListOptions{
 			PerPage: 100,
 			Page:    1,

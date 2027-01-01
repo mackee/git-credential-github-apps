@@ -1,19 +1,45 @@
 name: Go
-on: [push]
-jobs:
 
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
   build:
     name: Build
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        go-version: ['1.26', '1.27']
     steps:
-    - name: Check out code into the Go module directory
-      uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version: ${{ matrix.go-version }}
+          check-latest: true
+      - run: go mod tidy -diff
+      - run: go vet ./...
+      - run: go test -v -race ./...
+      - uses: goreleaser/goreleaser-action@v7.3.0
+        with:
+          distribution: goreleaser
+          version: v2.17.0
+          args: check
 
-    - name: Set up Go 1.23
-      uses: actions/setup-go@v5
-      with:
-        go-version: 1.23
-      id: go
-
-    - name: Build
-      run: go build -v .
+  # A single check that branch protection can require.
+  test:
+    name: Test
+    if: always()
+    needs: [build]
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "$BUILD" = success
+        env:
+          BUILD: ${{ needs.build.result }}

@@ -1,0 +1,18 @@
+name: govulncheck
+
+on:
+  schedule:
+    - cron: '43 0 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  scan:
+    if: github.repository == 'mackee/git-credential-github-apps'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: mackee/workflows/govulncheck@v0.1.1
