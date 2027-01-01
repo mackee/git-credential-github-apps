@@ -16,3 +16,6 @@ jobs:
       issues: write
     steps:
       - uses: mackee/workflows/govulncheck@v0.1.1
+        with:
+          release-asset: 'git-credential-github-apps_*_Linux_x86_64.tar.gz'
+          binary: git-credential-github-apps
