@@ -41,8 +41,27 @@ $ git config --global credential.helper 'github-apps -privatekey <path to privat
 If you want to set to repository local, you will type following this on directory of the repository.
 
 ```console
-git config --global credential.helper 'github-apps -privatekey <path to private key> -appid <App ID> -login <organization>'
+$ git config --local credential.helper 'github-apps -privatekey <path to private key> -appid <App ID> -login <organization>'
 ```
+
+### Several organizations or apps
+
+Tokens are cached separately for each app and installation, in the user cache directory. To use another organization for some URLs, set the helper for the URL:
+
+```console
+$ git config --global credential.https://github.com/org-a.helper 'github-apps -privatekey <path to private key> -appid <App ID> -login org-a'
+$ git config --global credential.https://github.com/org-b.helper 'github-apps -privatekey <path to private key> -appid <App ID> -login org-b'
+```
+
+### GitHub Enterprise Server
+
+Set both the host name that git uses and the API host name.
+
+```console
+$ git config --global credential.helper 'github-apps -privatekey <path to private key> -appid <App ID> -login <organization> -hostname ghe.example.com -apibase ghe.example.com'
+```
+
+The command answers only for `https` URLs, so that a token is never sent over plain HTTP.
 
 ### More Options
 

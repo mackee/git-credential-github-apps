@@ -16,13 +16,13 @@ func main() {
 		if err == githubapps.ErrShowHelp {
 			os.Exit(0)
 		}
-		fmt.Printf("[ERROR] %s\n", err)
+		fmt.Fprintf(os.Stderr, "[ERROR] %s\n", err)
 		os.Exit(1)
 	}
 
 	args := runner.Args()
 	if len(args) == 0 || (len(args) == 1 && args[0] == "--") {
-		fmt.Println("[ERROR] not provides command from args. eg. ghawrap -- yourcli options...")
+		fmt.Fprintln(os.Stderr, "[ERROR] not provides command from args. eg. ghawrap -- yourcli options...")
 		os.Exit(1)
 	}
 	if args[0] == "--" {
@@ -32,14 +32,14 @@ func main() {
 	ctx := context.Background()
 	token, err := runner.Run(ctx)
 	if err != nil {
-		fmt.Printf("[ERROR] %s\n", err)
+		fmt.Fprintf(os.Stderr, "[ERROR] %s\n", err)
 		os.Exit(1)
 	}
 
 	os.Setenv("GITHUB_TOKEN", token)
 	err = runCommand(args, os.Environ())
 	if err != nil {
-		fmt.Printf("[ERROR] %s\n", err)
+		fmt.Fprintf(os.Stderr, "[ERROR] %s\n", err)
 		os.Exit(1)
 	}
 }

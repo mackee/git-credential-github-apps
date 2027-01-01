@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/bradleyfalzon/ghinstallation/v2"
 	"github.com/google/go-github/v88/github"
@@ -17,6 +18,8 @@ type Auther interface {
 type auther struct {
 	atr            *ghinstallation.AppsTransport
 	installationID int64
+	login          string
+	baseURL        string
 	store          Store
 }
 
@@ -60,16 +63,50 @@ func (a *auther) FetchToken(ctx context.Context) (string, error) {
 }
 
 func (a *auther) fetchToken(ctx context.Context) (*github.InstallationToken, error) {
-	client, err := github.NewClient(github.WithTransport(a.atr))
+	client, err := a.newClient()
 	if err != nil {
 		return nil, fmt.Errorf("fail to create GitHub client: %w", err)
 	}
 
-	token, _, err := client.Apps.CreateInstallationToken(ctx, a.installationID, nil)
+	id := a.installationID
+	if id == 0 {
+		id, err = findInstallation(ctx, client, a.login)
+		if err != nil {
+			return nil, err
+		}
+	}
+	token, _, err := client.Apps.CreateInstallationToken(ctx, id, nil)
 	if err != nil {
 		return nil, fmt.Errorf("fail to create installation token: %w", err)
 	}
 	return token, nil
+}
+
+func (a *auther) newClient() (*github.Client, error) {
+	options := []github.ClientOptionsFunc{github.WithTransport(a.atr)}
+	if a.baseURL != "" {
+		options = append(options, github.WithEnterpriseURLs(a.baseURL, a.baseURL))
+	}
+	return github.NewClient(options...)
+}
+
+func findInstallation(ctx context.Context, client *github.Client, login string) (int64, error) {
+	lo := &github.ListOptions{PerPage: 100}
+	for {
+		ins, resp, err := client.Apps.ListInstallations(ctx, lo)
+		if err != nil {
+			return 0, fmt.Errorf("fail to fetch installations: %w", err)
+		}
+		for _, in := range ins {
+			if strings.EqualFold(login, in.GetAccount().GetLogin()) {
+				return in.GetID(), nil
+			}
+		}
+		if resp.NextPage == 0 {
+			return 0, fmt.Errorf("%s is not found in installations", login)
+		}
+		lo.Page = resp.NextPage
+	}
 }
 
 // AutherOption is set parameter. This is like a Functional Option Pattern.
@@ -77,33 +114,10 @@ type AutherOption func(*auther) error
 
 // WithLogin is optional parameter for Auther.
 // This provides to search a installation ID from login name.
-func WithLogin(ctx context.Context, login string) AutherOption {
+// The search runs only when a new token is needed, with the context of FetchToken.
+func WithLogin(_ context.Context, login string) AutherOption {
 	return func(a *auther) error {
-		client, err := github.NewClient(github.WithTransport(a.atr))
-		if err != nil {
-			return fmt.Errorf("fail to create GitHub client: %w", err)
-		}
-		lo := &github.ListOptions{
-			PerPage: 100,
-			Page:    1,
-		}
-	OUTER:
-		for {
-			ins, resp, err := client.Apps.ListInstallations(ctx, lo)
-			if err != nil {
-				return fmt.Errorf("fail to fetch installations: %w", err)
-			}
-			for _, in := range ins {
-				if login == in.GetAccount().GetLogin() {
-					a.installationID = in.GetID()
-					break OUTER
-				}
-			}
-			if resp.LastPage == 0 || lo.Page == resp.LastPage {
-				return fmt.Errorf("%s is not found in installations", login)
-			}
-			lo.Page++
-		}
+		a.login = login
 		return nil
 	}
 }
@@ -117,9 +131,13 @@ func WithInstallationID(id int64) AutherOption {
 }
 
 // WithBaseURL provides change api endpoint. For GitHub Enterprise
+// The scheme defaults to https, and "/api/v3" is added if the URL needs it.
 func WithBaseURL(base string) AutherOption {
 	return func(a *auther) error {
-		a.atr.BaseURL = base
+		if !strings.Contains(base, "://") {
+			base = "https://" + base
+		}
+		a.baseURL = base
 		return nil
 	}
 }
